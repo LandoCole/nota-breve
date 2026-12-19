@@ -1,0 +1,115 @@
+name: Release
+
+# A v* tag builds unsigned installers and attaches them to a draft GitHub
+# Release. Pull requests that touch packaging build the same installers (with
+# no release) so a broken Windows or macOS package shows up before a tag does.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - electron-builder.yml
+      - electron.vite.config.ts
+      - package.json
+      - package-lock.json
+      - build/**
+      - resources/**
+      - scripts/smoke-packaged.mjs
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      # npm installs only the host CPU's prebuilt binaries for sherpa-onnx-node
+      # and node-llama-cpp, so each arch is built on a runner of that arch.
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-latest
+            dist: dist:mac
+            app: mac-arm64/Nota brevis.app
+            exe: Contents/MacOS/Nota brevis
+            res: Contents/Resources
+          - name: macOS x64
+            os: macos-15-intel
+            dist: dist:mac
+            app: mac/Nota brevis.app
+            exe: Contents/MacOS/Nota brevis
+            res: Contents/Resources
+          - name: Windows x64
+            os: windows-latest
+            dist: dist:win
+            app: win-unpacked
+            exe: Nota brevis.exe
+            res: resources
+          - name: Windows arm64
+            os: windows-11-arm
+            dist: dist:win
+            app: win-arm64-unpacked
+            exe: Nota brevis.exe
+            res: resources
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Build installer (unsigned)
+        run: npm run ${{ matrix.dist }} -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Load the native modules with the packaged app itself, from a copy outside
+      # the repo so nothing can resolve from the repo's own node_modules.
+      - name: Smoke-test native modules in the package
+        run: |
+          app="$RUNNER_TEMP/smoke/$(basename '${{ matrix.app }}')"
+          mkdir -p "$RUNNER_TEMP/smoke"
+          cp -R 'dist/${{ matrix.app }}' "$app"
+          ELECTRON_RUN_AS_NODE=1 "$app/${{ matrix.exe }}" scripts/smoke-packaged.mjs "$app/${{ matrix.res }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Upload installers to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l installers
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "Nota brevis $TAG" --generate-notes
+          gh release upload "$TAG" installers/* --clobber
