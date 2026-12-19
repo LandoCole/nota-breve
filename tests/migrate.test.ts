@@ -39,11 +39,29 @@ describe('migrateFolders', () => {
     expect(existsSync(p.oldNotes)).toBe(true)
   })
 
-  it('does nothing once the new data folder exists', () => {
+  it('migrates even when Electron already made the new folder for its caches', () => {
+    const p = setup({ notesDir: '' })
+    mkdirSync(join(p.newData, 'Cache'), { recursive: true })
+    mkdirSync(p.newNotes, { recursive: true }) // an empty notes folder from that launch
+    expect(migrateFolders(p)).toEqual({ data: true, notes: true })
+    expect(existsSync(join(p.newData, 'models', 'm.gguf'))).toBe(true)
+    expect(existsSync(join(p.newNotes, 'Note.md'))).toBe(true)
+  })
+
+  it('does nothing once the new folder has the app files', () => {
     const p = setup({ notesDir: '' })
     mkdirSync(p.newData, { recursive: true })
+    writeFileSync(join(p.newData, 'settings.json'), '{}')
     expect(migrateFolders(p)).toEqual({ data: false, notes: false })
-    expect(existsSync(p.oldData)).toBe(true)
+    expect(existsSync(join(p.oldData, 'models'))).toBe(true)
+  })
+
+  it('never merges into a new notes folder that has notes', () => {
+    const p = setup({ notesDir: '' })
+    mkdirSync(p.newNotes, { recursive: true })
+    writeFileSync(join(p.newNotes, 'Mine.md'), 'keep')
+    expect(migrateFolders(p)).toEqual({ data: true, notes: false })
+    expect(existsSync(join(p.oldNotes, 'Note.md'))).toBe(true)
   })
 
   it('moves the notes when no settings were ever saved', () => {
