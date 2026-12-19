@@ -17,6 +17,9 @@ extraResources:
     to: skills
     filter: ["*.md"]
 # Native modules (.node, .dylib, .dll) must live outside the asar archive.
+# npm installs only the host CPU's prebuilt binaries for sherpa-onnx-node and
+# node-llama-cpp, so an installer for another arch would ship without them.
+# Build each arch on a machine of that arch (the release workflow does).
 asarUnpack:
   - "**/*.node"
   - "**/*.dylib"
@@ -30,9 +33,8 @@ asarUnpack:
 icon: resources/icon.png
 mac:
   category: public.app-category.productivity
-  target:
-    - target: dmg
-      arch: [arm64, x64]
+  # No arch list here: each build targets the host CPU (see the note above asarUnpack).
+  target: [dmg]
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
@@ -41,9 +43,7 @@ mac:
 win:
   # Full-bleed tile: Windows draws no squircle mask or shadow of its own.
   icon: resources/icon-win.png
-  target:
-    - target: nsis
-      arch: [x64, arm64]
+  target: [nsis]
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
