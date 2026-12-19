@@ -2,9 +2,9 @@
 // packaged app's own executable in Node mode, so the modules load from the asar
 // archive and its unpacked folder exactly as they do at run time:
 //
-//   ELECTRON_RUN_AS_NODE=1 <Nota brevis executable> scripts/smoke-packaged.mjs <resources dir>
+//   ELECTRON_RUN_AS_NODE=1 <Nota breve executable> scripts/smoke-packaged.mjs <resources dir>
 //
-// The resources dir is Nota brevis.app/Contents/Resources on macOS and
+// The resources dir is Nota breve.app/Contents/Resources on macOS and
 // <unpacked dir>/resources on Windows.
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'

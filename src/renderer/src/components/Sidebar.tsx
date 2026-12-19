@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FolderInfo, NoteMeta } from '@shared/types'
 import { groupOf, shortTime } from '../time'
-import { ChevronIcon, FolderIcon, NewIcon, PenIcon, StackIcon, TrashIcon, ZapIcon } from './Icons'
+import { CheckIcon, ChevronIcon, CopyIcon, FolderIcon, NewIcon, PenIcon, StackIcon, TrashIcon, ZapIcon } from './Icons'
 
 interface Props {
   open: boolean
@@ -18,6 +18,8 @@ interface Props {
   /** Zap every note in the folder (null: every note) away. `from` is where the zap starts. */
   onVaporize(folder: string | null, from: { x: number; y: number }): Promise<void>
   onNew(): void
+  /** Copy a note's text to the clipboard; false when there was nothing to copy. */
+  onCopy(id: string): Promise<boolean>
 }
 
 function inFolder(n: NoteMeta, folder: string | null): boolean {
@@ -103,27 +105,29 @@ export function Sidebar(p: Props) {
               <section key={g.label}>
                 <div className="group">{g.label}</div>
                 {g.items.map((n) => (
-                  <button
-                    key={n.id}
-                    className={`note-item${n.id === p.activeId ? ' active' : ''}`}
-                    onClick={() => p.onOpen(n.id)}
-                    aria-current={n.id === p.activeId ? 'true' : undefined}
-                  >
-                    <div className="t">
-                      <span>{n.title}</span>
-                      <span className="ext">.{n.format}</span>
-                    </div>
-                    <div className="p">
-                      <time>{shortTime(n.updatedAt)}</time>
-                      {n.folder && n.folder !== p.folder && (
-                        <span className="in">
-                          <FolderIcon width={11} height={11} />
-                          {n.folder.split('/').pop()}
-                        </span>
-                      )}
-                      {n.preview || 'Empty note'}
-                    </div>
-                  </button>
+                  <div key={n.id} className="note-row">
+                    <button
+                      className={`note-item${n.id === p.activeId ? ' active' : ''}`}
+                      onClick={() => p.onOpen(n.id)}
+                      aria-current={n.id === p.activeId ? 'true' : undefined}
+                    >
+                      <div className="t">
+                        <span>{n.title}</span>
+                        <span className="ext">.{n.format}</span>
+                      </div>
+                      <div className="p">
+                        <time>{shortTime(n.updatedAt)}</time>
+                        {n.folder && n.folder !== p.folder && (
+                          <span className="in">
+                            <FolderIcon width={11} height={11} />
+                            {n.folder.split('/').pop()}
+                          </span>
+                        )}
+                        {n.preview || 'Empty note'}
+                      </div>
+                    </button>
+                    <CopyButton title={n.title} onCopy={() => p.onCopy(n.id)} />
+                  </div>
                 ))}
               </section>
             ))}
@@ -139,6 +143,28 @@ export function Sidebar(p: Props) {
         </>
       )}
     </nav>
+  )
+}
+
+/** Copies a note's text; shows a check for a moment when it worked. */
+function CopyButton(p: { title: string; onCopy(): Promise<boolean> }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef(0)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  return (
+    <button
+      className={`copy-note${copied ? ' copied' : ''}`}
+      aria-label={`Copy the text of ${p.title}`}
+      title="Copy text"
+      onClick={async () => {
+        if (!(await p.onCopy())) return
+        setCopied(true)
+        window.clearTimeout(timer.current)
+        timer.current = window.setTimeout(() => setCopied(false), 1400)
+      }}
+    >
+      {copied ? <CheckIcon width={15} height={15} /> : <CopyIcon width={15} height={15} />}
+    </button>
   )
 }
 

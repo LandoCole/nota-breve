@@ -1,12 +1,13 @@
 {
-  "name": "nota-brevis",
-  "productName": "Nota brevis",
+  "name": "nota-breve",
+  "productName": "Nota breve",
   "version": "0.1.0",
-  "description": "Nota brevis: open source voice notes with live on-device speech-to-text and local LLM skills that turn transcripts into structured Markdown.",
+  "description": "Nota breve: the notes app for notes that are meant to be deleted. Speak notes with on-device speech-to-text, tidy them with a local LLM, and vaporize them when you are done.",
   "main": "./out/main/index.js",
   "license": "MIT",
-  "author": "Nota brevis contributors",
+  "author": "Nota breve contributors",
   "scripts": {
+    "postinstall": "node scripts/dev-app-name.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
@@ -50,6 +51,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/LandoCole/nota-brevis.git"
+    "url": "https://github.com/LandoCole/nota-breve.git"
   }
 }

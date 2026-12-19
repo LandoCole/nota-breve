@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -20,7 +21,7 @@ import { paths } from './paths'
 import { cancelDownload, downloadModel, listModels, llmPath, removeModel } from './models'
 import { SttHost } from './stt-host'
 import { LlmEngine } from './llm'
-import { migrateFromVote } from './migrate'
+import { migrateFromOldNames } from './migrate'
 
 /**
  * Move a file or folder to the Trash / Recycle Bin. On iCloud-synced folders
@@ -44,7 +45,7 @@ async function toTrash(path: string): Promise<void> {
     : outcome
 }
 
-app.setName('Nota brevis')
+app.setName('Nota breve')
 // Windows groups taskbar buttons and notifications by this id (else "electron.app.Electron").
 if (process.platform === 'win32') app.setAppUserModelId('org.notabrevis.app')
 
@@ -59,7 +60,7 @@ const fakeMic = !app.isPackaged ? process.env.NOTA_FAKE_MIC : undefined
 if (!app.isPackaged && process.env.NOTA_USER_DATA) {
   app.setPath('userData', process.env.NOTA_USER_DATA)
 } else {
-  migrateFromVote()
+  migrateFromOldNames()
 }
 // Development aid: NOTA_DEBUG_PORT opens Chrome DevTools Protocol for scripted UI tests.
 if (!app.isPackaged && process.env.NOTA_DEBUG_PORT) {
@@ -121,7 +122,7 @@ function createWindow(): void {
     minWidth: 380,
     minHeight: 380,
     show: false,
-    title: 'Nota brevis',
+    title: 'Nota breve',
     // Windows and Linux show this in the taskbar; macOS uses the bundle icon.
     ...(isMac ? {} : { icon: appIcon() }),
     backgroundColor: c.bg,
@@ -253,6 +254,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('notes:list', () => notes.list())
+  ipcMain.handle('clipboard:writeText', (_e, text: string) => clipboard.writeText(String(text)))
   ipcMain.handle('notes:read', (_e, id: string) => notes.read(id))
   ipcMain.handle('notes:create', (_e, format?: NoteFormat, folder?: string) =>
     notes.create(format ?? getSettings().defaultFormat, folder ?? '')
@@ -316,7 +318,7 @@ function registerIpc(): void {
   ipcMain.handle('stt:start', async (_e, sampleRate: number) => {
     if (isMac && !fakeMic && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
       const ok = await systemPreferences.askForMediaAccess('microphone')
-      if (!ok) throw new Error('Nota brevis needs microphone access. Turn it on in System Settings → Privacy & Security → Microphone.')
+      if (!ok) throw new Error('Nota breve needs microphone access. Turn it on in System Settings → Privacy & Security → Microphone.')
     }
     stt.start(getSettings().sttModel, sampleRate)
   })
@@ -353,7 +355,7 @@ function registerIpc(): void {
 app.whenReady().then(async () => {
   // Replace Electron's own branding: the About panel, and the dock icon when running unpackaged.
   app.setAboutPanelOptions({
-    applicationName: 'Nota brevis',
+    applicationName: 'Nota breve',
     applicationVersion: app.getVersion(),
     version: '',
     credits: 'Short notes, spoken. Open source, and everything runs on this computer.',

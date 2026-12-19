@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { DownloadProgress, ModelInfo, Settings as S, Skill } from '@shared/types'
 import { listMicrophones } from '../audio'
-import { CloseIcon } from './Icons'
+import { CloseIcon, GlobeIcon } from './Icons'
 
 export type SettingsTab = 'general' | 'models' | 'skills'
 
@@ -171,9 +171,25 @@ function ModelRow(props: {
       />
       <div>
         <div className="n">{m.name}</div>
-        <div className="d">
-          {m.detail} <span className="size">{m.sizeMB} MB</span>
-        </div>
+        {m.speed && m.accuracy ? (
+          <>
+            <div className="ratings">
+              <Meter label="Speed" value={m.speed} />
+              <Meter label="Accuracy" value={m.accuracy} />
+            </div>
+            <div className="d">
+              <span className="langs" title={m.languageList?.join(', ')}>
+                <GlobeIcon width={13} height={13} />
+                {m.languages}
+              </span>
+              <span className="size">{m.sizeMB} MB</span>
+            </div>
+          </>
+        ) : (
+          <div className="d">
+            {m.detail} <span className="size">{m.sizeMB} MB</span>
+          </div>
+        )}
       </div>
       <div>
         {busy ? (
@@ -202,6 +218,20 @@ function ModelRow(props: {
   )
 }
 
+/** Five pips, filled up to `value`. */
+function Meter(p: { label: string; value: number }) {
+  return (
+    <span className="meter" role="img" aria-label={`${p.label}: ${p.value} out of 5`}>
+      <span className="label">{p.label}</span>
+      <span className="pips" aria-hidden>
+        {[1, 2, 3, 4, 5].map((i) => (
+          <i key={i} className={i <= p.value ? 'on' : undefined} />
+        ))}
+      </span>
+    </span>
+  )
+}
+
 function Models({ settings, models, downloads, onChange, onSettings }: Props) {
   const stt = models.filter((m) => m.kind === 'stt')
   const llm = models.filter((m) => m.kind === 'llm')
@@ -210,7 +240,9 @@ function Models({ settings, models, downloads, onChange, onSettings }: Props) {
     <>
       <div className="section">
         <h3>Speech to text</h3>
-        <p className="sub">Turns your voice into text as you speak. Runs on this computer.</p>
+        <p className="sub">
+          Turns your voice into text as you speak. Runs on this computer. Listed from fastest to most accurate.
+        </p>
         {stt.map((m) => (
           <ModelRow
             key={m.id}

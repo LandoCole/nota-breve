@@ -95,6 +95,26 @@ export const TrashIcon = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 )
 
+export const GlobeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <circle cx="9" cy="9" r="6.25" />
+    <path d="M2.75 9h12.5M9 2.75c1.75 1.75 2.5 3.9 2.5 6.25S10.75 13.5 9 15.25C7.25 13.5 6.5 11.35 6.5 9S7.25 4.5 9 2.75Z" />
+  </svg>
+)
+
+export const CopyIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <rect x="6.5" y="6.5" width="8" height="8" rx="1.75" />
+    <path d="M11.5 4.25V4.5A1.5 1.5 0 0 0 10 3H5a1.75 1.75 0 0 0-1.75 1.75v5A1.5 1.5 0 0 0 4.5 11.5h.25" />
+  </svg>
+)
+
+export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="m4 9.5 3.25 3.25L14 6" />
+  </svg>
+)
+
 /** Vaporize: a lightning bolt. */
 export const ZapIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>

@@ -1,5 +1,5 @@
 /**
- * Models Nota brevis knows how to download and run.
+ * Models Nota breve knows how to download and run.
  *
  * Speech models come from the sherpa-onnx release page (ONNX, int8) and are
  * shipped as .tar.bz2 archives. LLMs are single GGUF files from Hugging Face.
@@ -10,6 +10,7 @@ const SHERPA = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-mode
 export type SttEngineConfig =
   | { type: 'moonshine2'; encoder: string; mergedDecoder: string; tokens: string }
   | { type: 'nemo_transducer'; encoder: string; decoder: string; joiner: string; tokens: string }
+  | { type: 'sense_voice'; model: string; tokens: string }
 
 export interface SttCatalogEntry {
   id: string
@@ -20,7 +21,25 @@ export interface SttCatalogEntry {
   /** Folder the archive extracts to. */
   dir: string
   engine: SttEngineConfig
+  /**
+   * Speed and accuracy, 1–5 (higher is better), relative to the other models here.
+   * Measured December 2026 on 100 LibriSpeech test-other clips (12 minutes of
+   * English) as the app runs them: int8, CPU, 2 threads, on an Apple M1.
+   */
+  speed: number
+  accuracy: number
+  /** Short name for the languages it understands, and the full list. */
+  languages: string
+  languageList: string[]
 }
+
+const ENGLISH = ['English']
+const EUROPEAN_25 = [
+  'Bulgarian', 'Croatian', 'Czech', 'Danish', 'Dutch', 'English', 'Estonian', 'Finnish', 'French',
+  'German', 'Greek', 'Hungarian', 'Italian', 'Latvian', 'Lithuanian', 'Maltese', 'Polish', 'Portuguese',
+  'Romanian', 'Russian', 'Slovak', 'Slovenian', 'Spanish', 'Swedish', 'Ukrainian'
+]
+const EAST_ASIAN = ['Chinese', 'Cantonese', 'Japanese', 'Korean', 'English']
 
 export interface LlmCatalogEntry {
   id: string
@@ -35,10 +54,11 @@ export const VAD_URL = `${SHERPA}/silero_vad.onnx`
 export const VAD_FILE = 'silero_vad.onnx'
 
 export const STT_MODELS: SttCatalogEntry[] = [
+  // In the order the app lists them: fastest first, most accurate last.
   {
     id: 'moonshine-v2-tiny-en',
     name: 'Moonshine v2 Tiny',
-    detail: 'English. Fastest, good for most voices.',
+    detail: 'English. Fastest and smallest.',
     sizeMB: 29,
     url: `${SHERPA}/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2`,
     dir: 'sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27',
@@ -47,21 +67,11 @@ export const STT_MODELS: SttCatalogEntry[] = [
       encoder: 'encoder_model.ort',
       mergedDecoder: 'decoder_model_merged.ort',
       tokens: 'tokens.txt'
-    }
-  },
-  {
-    id: 'moonshine-v2-base-en',
-    name: 'Moonshine v2 Base',
-    detail: 'English. More accurate, a little slower.',
-    sizeMB: 111,
-    url: `${SHERPA}/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2`,
-    dir: 'sherpa-onnx-moonshine-base-en-quantized-2026-02-27',
-    engine: {
-      type: 'moonshine2',
-      encoder: 'encoder_model.ort',
-      mergedDecoder: 'decoder_model_merged.ort',
-      tokens: 'tokens.txt'
-    }
+    },
+    speed: 5,
+    accuracy: 1,
+    languages: 'English',
+    languageList: ENGLISH
   },
   {
     id: 'parakeet-tdt-110m-en',
@@ -76,12 +86,51 @@ export const STT_MODELS: SttCatalogEntry[] = [
       decoder: 'decoder.int8.onnx',
       joiner: 'joiner.int8.onnx',
       tokens: 'tokens.txt'
-    }
+    },
+    speed: 5,
+    accuracy: 3,
+    languages: 'English',
+    languageList: ENGLISH
+  },
+  {
+    id: 'moonshine-v2-base-en',
+    name: 'Moonshine v2 Base',
+    detail: 'English.',
+    sizeMB: 111,
+    url: `${SHERPA}/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2`,
+    dir: 'sherpa-onnx-moonshine-base-en-quantized-2026-02-27',
+    engine: {
+      type: 'moonshine2',
+      encoder: 'encoder_model.ort',
+      mergedDecoder: 'decoder_model_merged.ort',
+      tokens: 'tokens.txt'
+    },
+    speed: 4,
+    accuracy: 2,
+    languages: 'English',
+    languageList: ENGLISH
+  },
+  {
+    id: 'sense-voice-small',
+    name: 'SenseVoice Small',
+    detail: 'Chinese, Cantonese, Japanese, Korean and English.',
+    sizeMB: 155,
+    url: `${SHERPA}/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2`,
+    dir: 'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17',
+    engine: {
+      type: 'sense_voice',
+      model: 'model.int8.onnx',
+      tokens: 'tokens.txt'
+    },
+    speed: 4,
+    accuracy: 2,
+    languages: 'Chinese, Japanese, Korean, English',
+    languageList: EAST_ASIAN
   },
   {
     id: 'parakeet-tdt-0.6b-v3',
     name: 'Parakeet TDT 0.6B v3',
-    detail: '25 European languages. Most accurate, largest.',
+    detail: '25 European languages.',
     sizeMB: 488,
     url: `${SHERPA}/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2`,
     dir: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
@@ -91,7 +140,30 @@ export const STT_MODELS: SttCatalogEntry[] = [
       decoder: 'decoder.int8.onnx',
       joiner: 'joiner.int8.onnx',
       tokens: 'tokens.txt'
-    }
+    },
+    speed: 2,
+    accuracy: 4,
+    languages: '25 European languages',
+    languageList: EUROPEAN_25
+  },
+  {
+    id: 'parakeet-tdt-0.6b-v2',
+    name: 'Parakeet TDT 0.6B v2',
+    detail: 'English. Most accurate.',
+    sizeMB: 460,
+    url: `${SHERPA}/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2`,
+    dir: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8',
+    engine: {
+      type: 'nemo_transducer',
+      encoder: 'encoder.int8.onnx',
+      decoder: 'decoder.int8.onnx',
+      joiner: 'joiner.int8.onnx',
+      tokens: 'tokens.txt'
+    },
+    speed: 2,
+    accuracy: 5,
+    languages: 'English',
+    languageList: ENGLISH
   }
 ]
 

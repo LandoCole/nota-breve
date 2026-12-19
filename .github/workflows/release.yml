@@ -37,26 +37,26 @@ jobs:
           - name: macOS arm64
             os: macos-latest
             dist: dist:mac
-            app: mac-arm64/Nota brevis.app
-            exe: Contents/MacOS/Nota brevis
+            app: mac-arm64/Nota breve.app
+            exe: Contents/MacOS/Nota breve
             res: Contents/Resources
           - name: macOS x64
             os: macos-15-intel
             dist: dist:mac
-            app: mac/Nota brevis.app
-            exe: Contents/MacOS/Nota brevis
+            app: mac/Nota breve.app
+            exe: Contents/MacOS/Nota breve
             res: Contents/Resources
           - name: Windows x64
             os: windows-latest
             dist: dist:win
             app: win-unpacked
-            exe: Nota brevis.exe
+            exe: Nota breve.exe
             res: resources
           - name: Windows arm64
             os: windows-11-arm
             dist: dist:win
             app: win-arm64-unpacked
-            exe: Nota brevis.exe
+            exe: Nota breve.exe
             res: resources
     runs-on: ${{ matrix.os }}
     defaults:
@@ -111,5 +111,5 @@ jobs:
         run: |
           ls -l installers
           gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --draft --verify-tag --title "Nota brevis $TAG" --generate-notes
+            gh release create "$TAG" --draft --verify-tag --title "Nota breve $TAG" --generate-notes
           gh release upload "$TAG" installers/* --clobber

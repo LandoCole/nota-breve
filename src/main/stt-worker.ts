@@ -2,7 +2,7 @@
  * Speech-to-text worker, run as an Electron utility process so decoding never
  * blocks the UI.
  *
- * Moonshine and Parakeet are offline (non-streaming) models, so live text is
+ * Moonshine, Parakeet and SenseVoice are offline (non-streaming) models, so live text is
  * produced the way sherpa-onnx's "simulated streaming" examples do it:
  *
  *   - Silero VAD watches the audio for speech.
@@ -64,6 +64,9 @@ function buildRecognizer(engine: SttEngineConfig, dir: string): any {
       encoder: join(dir, engine.encoder),
       mergedDecoder: join(dir, engine.mergedDecoder)
     }
+  } else if (engine.type === 'sense_voice') {
+    // Language '' lets SenseVoice detect it; inverse text normalisation writes "3" rather than "three".
+    modelConfig.senseVoice = { model: join(dir, engine.model), language: '', useInverseTextNormalization: 1 }
   } else {
     modelConfig.transducer = {
       encoder: join(dir, engine.encoder),

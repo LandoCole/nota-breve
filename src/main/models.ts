@@ -37,7 +37,11 @@ export function listModels(): ModelInfo[] {
       name: m.name,
       detail: m.detail,
       sizeMB: m.sizeMB,
-      installed: sttInstalled(m)
+      installed: sttInstalled(m),
+      speed: m.speed,
+      accuracy: m.accuracy,
+      languages: m.languages,
+      languageList: m.languageList
     })),
     ...LLM_MODELS.map((m) => ({
       id: m.id,

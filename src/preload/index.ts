@@ -11,6 +11,7 @@ const invoke = ipcRenderer.invoke.bind(ipcRenderer)
 
 const api: VoteApi = {
   platform: process.platform,
+  copyText: (text) => invoke('clipboard:writeText', text),
   settings: {
     get: () => invoke('settings:get'),
     set: (patch) => invoke('settings:set', patch),

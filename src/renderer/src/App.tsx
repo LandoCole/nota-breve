@@ -328,6 +328,24 @@ export function App() {
     showToast({ text: n === 0 ? 'Folder vaporized' : n === 1 ? '1 note vaporized' : `${n} notes vaporized` })
   }
 
+  /** Put a note's text on the clipboard: what is on screen for the open note, the saved file for others. */
+  async function copyNote(id: string): Promise<boolean> {
+    try {
+      const c = currentRef.current
+      const body = c && c.id === id ? c.body : (await vote.notes.read(id)).body
+      if (!body.trim()) {
+        showToast({ text: 'This note is empty.' })
+        return false
+      }
+      await vote.copyText(body)
+      showToast({ text: 'Copied to the clipboard.' })
+      return true
+    } catch (err) {
+      showToast({ text: `Couldn't copy: ${message(err)}` })
+      return false
+    }
+  }
+
   async function moveNote(folder: string) {
     const c = currentRef.current
     if (!c) return
@@ -420,7 +438,7 @@ export function App() {
       showToast(
         {
           text: /Permission|NotAllowed/i.test(m)
-            ? 'Nota brevis can’t use the microphone. Allow it in your system privacy settings.'
+            ? 'Nota breve can’t use the microphone. Allow it in your system privacy settings.'
             : m
         },
         8000
@@ -664,7 +682,7 @@ export function App() {
     return (
       <div className="notice">
         <p>
-          <strong>One step before you record.</strong> Nota brevis turns speech into text on this computer, so it needs a
+          <strong>One step before you record.</strong> Nota breve turns speech into text on this computer, so it needs a
           speech model. {sttEntry.name} is {sttEntry.sizeMB} MB.
         </p>
         {busy ? (
@@ -816,6 +834,7 @@ export function App() {
           }}
           onVaporize={vaporize}
           onNew={() => void newNote()}
+          onCopy={copyNote}
           onOpen={(id) => {
             void openNote(id)
             if (window.innerWidth <= 560) void changeSettings({ sidebarOpen: false })

@@ -50,6 +50,12 @@ export interface ModelInfo {
   detail: string
   sizeMB: number
   installed: boolean
+  /** Speech models only: relative speed and accuracy on this kind of computer, 1 (lowest) to 5. */
+  speed?: number
+  accuracy?: number
+  /** Speech models only: a short name for the languages it understands, and the full list. */
+  languages?: string
+  languageList?: string[]
 }
 
 export interface DownloadProgress {
@@ -87,6 +93,8 @@ export type LlmEvent =
 
 export interface VoteApi {
   platform: string
+  /** Put text on the system clipboard (through the main process; the page has no clipboard permission). */
+  copyText(text: string): Promise<void>
   settings: {
     get(): Promise<Settings>
     set(patch: Partial<Settings>): Promise<Settings>

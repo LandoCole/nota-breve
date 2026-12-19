@@ -46,19 +46,27 @@ export function migrateFolders(p: MigrationPaths): { data: boolean; notes: boole
   return { data: true, notes: true }
 }
 
+/** Earlier names of the app, most recent first. */
+const OLD_NAMES = ['Nota breva', 'Nota brevis', 'Vote']
+
 /**
- * The app used to be called "Vote". Runs before anything reads settings; on
+ * The app used to be called "Nota breva", "Nota brevis" and "Vote". Moves the
+ * data from the most recent old name that has any; once the new folder has the
+ * app's files, the rest are skipped. Runs before anything reads settings; on
  * failure it logs and carries on, and the app starts fresh.
  */
-export function migrateFromVote(): void {
-  try {
-    migrateFolders({
-      oldData: join(app.getPath('appData'), 'Vote'),
-      newData: app.getPath('userData'),
-      oldNotes: join(app.getPath('documents'), 'Vote'),
-      newNotes: join(app.getPath('documents'), app.getName())
-    })
-  } catch (err) {
-    console.error('Could not move data from the old Vote folders:', err)
+export function migrateFromOldNames(): void {
+  for (const oldName of OLD_NAMES) {
+    try {
+      const moved = migrateFolders({
+        oldData: join(app.getPath('appData'), oldName),
+        newData: app.getPath('userData'),
+        oldNotes: join(app.getPath('documents'), oldName),
+        newNotes: join(app.getPath('documents'), app.getName())
+      })
+      if (moved.data) return
+    } catch (err) {
+      console.error(`Could not move data from the old ${oldName} folders:`, err)
+    }
   }
 }
