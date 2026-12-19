@@ -1,0 +1,147 @@
+<p align="center"><img src="resources/icon.png" width="112" alt="Vote icon: a waveform turning into lines of text"></p>
+
+# Vote
+
+**Voice to Note.** Press record, talk, and watch the words land in a note. Then, if you like, let a small language model running on your own computer turn the transcript into a clean Markdown note.
+
+Everything runs locally. No account, no cloud, and your audio never leaves the machine.
+
+- **Live transcription** with your choice of on-device speech model (Moonshine v2 or NVIDIA Parakeet).
+- **Plain files.** Notes are `.md` or `.txt` files in a folder you choose (`~/Documents/Vote` by default), so any editor, sync tool or backup works with them.
+- **Folders** to group notes. They are real folders on disk.
+- **Skills** that rewrite a note with a local LLM: Clean up, Action items, Meeting notes and Summarize ship with the app, and you can write your own in plain Markdown.
+- **A Markdown editor** with a `/` menu for headings, lists, checklists, quotes, code, links and dates.
+- **A quiet interface**: one square window, light and dark themes, notes sorted by when you last touched them.
+- **macOS and Windows** (Linux builds too, but it is untested).
+
+## Models
+
+You choose models in Settings → Models. Vote downloads them on first use and stores them in the app's data folder.
+
+### Speech to text
+
+These run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). Silero VAD splits speech at pauses: Vote shows partial text while you talk and a final transcript for each phrase.
+
+| Model | Size | Notes |
+| --- | --- | --- |
+| Moonshine v2 Tiny (English) | 29 MB | Default. Fast enough for any laptop. |
+| Moonshine v2 Base (English) | 111 MB | More accurate. |
+| Parakeet TDT 110M (English) | 108 MB | Very accurate on clear speech. |
+| Parakeet TDT 0.6B v3 (25 languages) | 488 MB | Multilingual. |
+
+### Language models (for skills)
+
+These run through [node-llama-cpp](https://github.com/withcatai/node-llama-cpp), using Metal on Apple Silicon and the CPU or Vulkan elsewhere.
+
+| Model | Size | Notes |
+| --- | --- | --- |
+| [LFM2.5 1.2B Instruct](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct) | 730 MB | Default. Fastest, and the best fit for Clean up. |
+| [Qwen3.5 0.8B](https://huggingface.co/Qwen) | 532 MB | Smallest. Follows strict templates (checklists, meeting notes) more reliably. |
+| [Llama 3.2 1B Instruct](https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct) | 807 MB | A solid all-rounder. |
+
+You can also point Vote at any other `.gguf` file under "Your own model".
+
+On an M-series Mac, a skill takes 1 to 3 seconds for a short note.
+
+## Skills
+
+A skill is a Markdown file: a short front matter block, then the instructions for the model.
+
+```markdown
+---
+name: Clean up
+description: Fix grammar and filler words, then give the note a simple structure.
+---
+Rewrite the transcript as clean prose, the way the speaker would have written it.
+
+Format:
+# <title of at most six words>
+<paragraph of full sentences>
+
+Rules:
+1. Write full sentences in paragraphs. ...
+```
+
+The built-in skills are in [`skills/`](skills). Your own skills go in the app's data folder (Settings → Skills → Open folder), or you can create them from Settings. A skill you edit there that shares a name with a built-in replaces it, and "Restore original" brings the built-in back.
+
+Some tips for writing skills for 1B-sized models:
+
+- Show the output format with `<placeholder>` slots, and say "Replace each <...> with real content." A concrete example tends to get copied word for word.
+- Number the rules and keep them short. Say what to do, not only what to avoid.
+- Ask for one kind of structure. "Leave out empty sections" works better than optional sections.
+
+Run a skill from **Skills** in the header (⌘K / Ctrl+K). It rewrites the selected text, or the whole note if nothing is selected. Output streams into the note, and **Undo** in the toast puts the original back.
+
+## Keyboard
+
+| Action | macOS | Windows |
+| --- | --- | --- |
+| Record / stop | ⌘R | Ctrl+R |
+| New note | ⌘N | Ctrl+N |
+| Toggle notes list | ⌘\\ | Ctrl+\\ |
+| Formatted / Markdown view | ⌘E | Ctrl+E |
+| Skills | ⌘K | Ctrl+K |
+| Settings | ⌘, | Ctrl+, |
+| Delete note (to Trash) | ⌘⇧⌫ | Ctrl+Shift+Backspace |
+| Formatting menu | `/` in the editor | `/` in the editor |
+
+## Development
+
+You need Node.js 22 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Starts the app with hot reload. |
+| `npm run typecheck` | Type-checks the main, preload and renderer code. |
+| `npm test` | Runs the unit tests (Vitest). |
+| `npm run dist:mac` / `npm run dist:win` | Builds installers into `dist/` (DMG on macOS, NSIS on Windows). |
+
+Development builds read a few environment variables that make testing easier. Packaged builds ignore them.
+
+| Variable | Effect |
+| --- | --- |
+| `VOTE_USER_DATA=/path` | Use a separate profile (settings, skills, models), so tests never touch your real notes. |
+| `VOTE_FAKE_MIC=/path/to/16k.wav` | Use a WAV file as the microphone. |
+| `VOTE_DEBUG_PORT=9333` | Open a Chrome DevTools Protocol port, for scripted UI tests. |
+
+### How it fits together
+
+```
+src/
+  main/            Electron main process
+    index.ts         window, menus, IPC, permissions
+    notes.ts         notes and folders on disk (atomic saves, safe paths)
+    models.ts        model catalog downloads (resumable), extraction
+    stt-worker.ts    speech recognition in a utility process (sherpa-onnx + VAD)
+    llm.ts           skill runs with node-llama-cpp
+    skill-prompt.ts  prompt layout and output cleanup for small models
+    skills.ts        built-in and user skills
+  preload/         the window.vote API exposed to the page
+  renderer/        React UI
+    public/recorder-worklet.js  microphone capture at 16 kHz
+  shared/          types, model catalog, title helpers
+skills/            built-in skills (Markdown)
+```
+
+The page captures audio with an AudioWorklet and sends 100 ms chunks to the main process. The main process passes them to a utility process that runs the VAD and the recognizer, so the window stays smooth while it decodes. Partial results arrive several times a second, and final text is appended to the note at each pause.
+
+### Releasing
+
+`npm run dist:mac` builds a DMG for Apple Silicon and Intel. To sign and notarize it, set the usual electron-builder variables (`CSC_LINK`, `APPLE_ID`, and so on). [`build/entitlements.mac.plist`](build/entitlements.mac.plist) already grants microphone access and allows the native libraries to load under the hardened runtime.
+
+`npm run dist:win` builds an x64 and arm64 installer. The Windows build has not yet been tested on real Windows hardware, so reports are welcome.
+
+The app icon is generated by [`scripts/make-icon.py`](scripts/make-icon.py) (it needs Pillow). Run `python3 scripts/make-icon.py` for macOS and `python3 scripts/make-icon.py --win` for Windows.
+
+## Privacy
+
+Vote makes network requests only to download models you choose, from GitHub (speech models) and Hugging Face (language models). Recording, transcription and skills all run on your computer.
+
+## License
+
+[MIT](LICENSE). The speech and language models have their own licenses; check each model's page before you redistribute one.

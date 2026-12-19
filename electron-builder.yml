@@ -1,0 +1,52 @@
+appId: org.vote.app
+productName: Vote
+copyright: Copyright © 2026 Vote contributors
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - resources/icon.png
+  - "!**/*.map"
+# Built-in skills ship as plain Markdown next to the app.
+extraResources:
+  - from: skills
+    to: skills
+    filter: ["*.md"]
+# Native modules (.node, .dylib, .dll) must live outside the asar archive.
+asarUnpack:
+  - "**/*.node"
+  - "**/*.dylib"
+  - "**/*.dll"
+  - "**/*.so*"
+  - "**/*.metal"
+  - node_modules/sherpa-onnx-*/**
+  - node_modules/@node-llama-cpp/**
+  - node_modules/node-llama-cpp/bins/**
+  - node_modules/node-llama-cpp/llama/localBuilds/**
+icon: resources/icon.png
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Vote turns your voice into text on this computer. Audio never leaves your Mac.
+win:
+  # Full-bleed tile: Windows draws no squircle mask or shadow of its own.
+  icon: resources/icon-win.png
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+linux:
+  target: [AppImage]
+  category: Office
+npmRebuild: false
