@@ -25,6 +25,17 @@ export interface SttCatalogEntry {
    * Speed and accuracy, 1–5 (higher is better), relative to the other models here.
    * Measured December 2026 on 100 LibriSpeech test-other clips (12 minutes of
    * English) as the app runs them: int8, CPU, 2 threads, on an Apple M1.
+   *
+   *   model                 words wrong   speed (× real time)
+   *   Moonshine v2 Tiny        13.8%            74×
+   *   Parakeet TDT 110M         6.2%            70×
+   *   Moonshine v2 Base         9.4%            47×
+   *   SenseVoice Small          8.8%            41×
+   *   Parakeet TDT 0.6B v3      4.6%            22×
+   *   Parakeet TDT 0.6B v2      3.7%            20×
+   *
+   * Speed: 5 is 60× or more, 4 is 40×, 3 is 25×, 2 is 15×, 1 is slower.
+   * Accuracy: 5 is under 4% of words wrong, 4 under 5%, 3 under 7%, 2 under 10%, 1 is more.
    */
   speed: number
   accuracy: number
@@ -196,5 +207,5 @@ export const LLM_MODELS: LlmCatalogEntry[] = [
   }
 ]
 
-export const DEFAULT_STT = 'moonshine-v2-tiny-en'
+export const DEFAULT_STT = 'parakeet-tdt-110m-en'
 export const DEFAULT_LLM = 'lfm2.5-1.2b'

@@ -36,8 +36,8 @@ These run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). Silero V
 
 | Model | Size | Languages | Notes |
 | --- | --- | --- | --- |
-| Moonshine v2 Tiny | 29 MB | English | Default. Fast enough for any laptop. |
-| Parakeet TDT 110M | 108 MB | English | Nearly as fast, far more accurate. |
+| Moonshine v2 Tiny | 29 MB | English | The smallest download. |
+| Parakeet TDT 110M | 108 MB | English | Default. As fast as Tiny and twice as accurate. |
 | Moonshine v2 Base | 111 MB | English | More accurate than Tiny. |
 | SenseVoice Small | 155 MB | Chinese, Cantonese, Japanese, Korean, English | For East Asian languages. |
 | Parakeet TDT 0.6B v3 | 488 MB | 25 European languages | Multilingual. |
