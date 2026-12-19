@@ -11,6 +11,9 @@ import { EyeIcon, MoreIcon, NewIcon, PenIcon, SidebarIcon, SkillIcon, SlidersIco
 
 const vote = window.vote
 const isMac = vote.platform === 'darwin'
+/** Holding the record shortcut at least this long makes it hold-to-talk; shorter is a tap. */
+const HOLD_MS = 350
+const recordKeys = isMac ? '⌘Space' : 'Ctrl+Space'
 
 interface Current {
   id: string
@@ -50,6 +53,8 @@ export function App() {
   const [rec, setRec] = useState<RecState>('idle')
   const [partial, setPartial] = useState('')
   const [elapsed, setElapsed] = useState(0)
+  /** True while recording only for as long as the shortcut is held down. */
+  const [holdToTalk, setHoldToTalk] = useState(false)
   const [run, setRun] = useState<Run | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [downloads, setDownloads] = useState<Record<string, DownloadProgress>>({})
@@ -63,6 +68,12 @@ export function App() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const recordRef = useRef<HTMLButtonElement>(null)
   const captureRef = useRef<Capture | null>(null)
+  /** True from the moment a recording starts until the microphone and speech model are both running. */
+  const startingRef = useRef(false)
+  /** A stop asked for while still starting; honoured as soon as the recording is up. */
+  const stopWhenReady = useRef(false)
+  /** The record shortcut is down: when, and the timer that turns a press into hold-to-talk. */
+  const shortcutRef = useRef<{ at: number; timer: number } | null>(null)
   const currentRef = useRef<Current | null>(null)
   const savedRef = useRef<{ id: string; body: string } | null>(null)
   /** Count of in-flight renames/moves of the open note's file. */
@@ -269,7 +280,7 @@ export function App() {
     }
   }
 
-  /** Zap every note in a folder (null: all notes) to the Trash, with the animation. */
+  /** Delete every note in a folder (null: all notes) for good, with the animation. */
   async function vaporize(folder: string | null, from: { x: number; y: number }) {
     if (run) return
     if (captureRef.current) await stopRecording()
@@ -279,8 +290,10 @@ export function App() {
     const openGoes = !!c && inside(c.id)
     const targets = [
       ...document.querySelectorAll<HTMLElement>('.sidebar .note-item, .sidebar .group'),
-      // The open note's title and text, not the empty page around them.
-      ...(openGoes ? [...document.querySelectorAll<HTMLElement>('.editor .page > :not(.md), .editor .page > .md > *')] : [])
+      // The open note's title and text: not the empty page around them, nor notices above the text.
+      ...(openGoes
+        ? [...document.querySelectorAll<HTMLElement>('.editor .title-input, .editor .prose, .editor .body-input, .editor .md > *')]
+        : [])
     ]
     if (openGoes) {
       // Nothing may save this note again once it is gone.
@@ -372,6 +385,8 @@ export function App() {
       showToast({ text: 'Download a speech model to start recording.' })
       return
     }
+    startingRef.current = true
+    stopWhenReady.current = false
     if (!currentRef.current) await newNote()
     setPreview(false)
     setRec('starting')
@@ -390,7 +405,14 @@ export function App() {
       queue.splice(0).forEach((c) => vote.stt.audio(c))
       setElapsed(0)
       setRec('on')
+      startingRef.current = false
+      if (stopWhenReady.current) {
+        stopWhenReady.current = false
+        void stopRecording()
+      }
     } catch (err) {
+      startingRef.current = false
+      stopWhenReady.current = false
       captureRef.current?.stop()
       captureRef.current = null
       setRec('idle')
@@ -406,7 +428,37 @@ export function App() {
     }
   }
 
-  const toggleRecord = () => (captureRef.current ? void stopRecording() : void startRecording())
+  /** Stop now, or as soon as a recording that is still starting is up. */
+  function requestStop() {
+    if (startingRef.current) stopWhenReady.current = true
+    else void stopRecording()
+  }
+
+  const toggleRecord = () => (startingRef.current || captureRef.current ? requestStop() : void startRecording())
+
+  /**
+   * The record shortcut (⌘Space, Ctrl+Space). A tap starts recording that runs
+   * until the next tap; holding it records only until it is let go.
+   */
+  function recordShortcutDown() {
+    if (run || shortcutRef.current) return
+    if (startingRef.current || captureRef.current) {
+      requestStop()
+      return
+    }
+    const timer = window.setTimeout(() => setHoldToTalk(true), HOLD_MS)
+    shortcutRef.current = { at: performance.now(), timer }
+    void startRecording()
+  }
+
+  function recordShortcutUp() {
+    const press = shortcutRef.current
+    if (!press) return
+    shortcutRef.current = null
+    window.clearTimeout(press.timer)
+    setHoldToTalk(false)
+    if (performance.now() - press.at >= HOLD_MS) requestStop()
+  }
 
   useEffect(() => {
     return vote.stt.onEvent((e) => {
@@ -554,9 +606,13 @@ export function App() {
         return
       }
       if (!mod || e.altKey) return
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault()
+        if (!e.repeat && !e.shiftKey) recordShortcutDown()
+        return
+      }
       const k = e.key.toLowerCase()
       const map: Record<string, () => void> = {
-        r: toggleRecord,
         n: () => void newNote(),
         '\\': toggleSidebar,
         ',': () => setSheet((s) => (s ? null : 'general')),
@@ -570,8 +626,20 @@ export function App() {
         map[k]()
       }
     }
+    // macOS drops the Space key-up while ⌘ is held, so letting go of either key ends a hold.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.key === ' ' || e.key === (isMac ? 'Meta' : 'Control')) recordShortcutUp()
+    }
+    // A hold can't end with a key-up the window never sees.
+    const onBlur = () => recordShortcutUp()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
   })
 
   // Track whether the user has text selected, so skills can run on just that.
@@ -686,7 +754,12 @@ export function App() {
         >
           <SlidersIcon />
         </button>
-        {rec === 'on' && <span className="timer">{clock(elapsed)}</span>}
+        {rec === 'on' && (
+          <span className="timer">
+            {holdToTalk && <span className="hint">Release to stop</span>}
+            {clock(elapsed)}
+          </span>
+        )}
         <button
           ref={recordRef}
           className={`record${recording ? ' on' : ''}${rec === 'starting' || rec === 'stopping' ? ' busy' : ''}`}
@@ -694,7 +767,13 @@ export function App() {
           disabled={!!run}
           aria-pressed={recording}
           aria-label={recording ? 'Stop recording' : 'Record'}
-          title={`${recording ? 'Stop' : 'Record'} (${isMac ? '⌘' : 'Ctrl+'}R)`}
+          title={
+            recording
+              ? holdToTalk
+                ? `Recording while ${recordKeys} is held`
+                : `Stop (${recordKeys})`
+              : `Record (${recordKeys}). Hold ${recordKeys} to record only while it is held.`
+          }
         >
           <span className="ring">
             <span className="dot" />
@@ -778,7 +857,7 @@ export function App() {
             <div className="page">
               {notice}
               <p className="list-empty" style={{ padding: 0 }}>
-                Press record to start a new note, or create one with {isMac ? '⌘' : 'Ctrl+'}N.
+                Press record or {recordKeys} to start a new note, or create one with {isMac ? '⌘' : 'Ctrl+'}N.
               </p>
             </div>
           </div>

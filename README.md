@@ -76,7 +76,8 @@ Run a skill from **Skills** in the header (⌘K / Ctrl+K). It rewrites the selec
 
 | Action | macOS | Windows |
 | --- | --- | --- |
-| Record / stop | ⌘R | Ctrl+R |
+| Record / stop (tap) | ⌘Space | Ctrl+Space |
+| Record while held | Hold ⌘Space | Hold Ctrl+Space |
 | New note | ⌘N | Ctrl+N |
 | Toggle notes list | ⌘\\ | Ctrl+\\ |
 | Formatted / Markdown view | ⌘E | Ctrl+E |
@@ -84,6 +85,8 @@ Run a skill from **Skills** in the header (⌘K / Ctrl+K). It rewrites the selec
 | Settings | ⌘, | Ctrl+, |
 | Delete note (to Trash) | ⌘⇧⌫ | Ctrl+Shift+Backspace |
 | Formatting menu | `/` in the editor | `/` in the editor |
+
+A tap of ⌘Space starts a recording that runs until you tap it again. Hold it instead and it records only until you let go. On macOS, ⌘Space opens Spotlight by default: to use it here, give Spotlight a different shortcut in System Settings → Keyboard → Keyboard Shortcuts → Spotlight. The record button at the bottom of the note works either way.
 
 ## Development
 

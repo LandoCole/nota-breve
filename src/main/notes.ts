@@ -228,7 +228,37 @@ export class NotesStore {
     if (next !== folder) await fs.rename(this.abs(folder), this.abs(next))
     return next
   }
+
+  /**
+   * Vaporize: delete every note in a folder and its subfolders (null: every
+   * note), for good, then remove the folders that leaves empty. Files that
+   * are not notes stay, and so do the folders holding them. Not the Trash:
+   * moving to the Trash hangs or fails on iCloud-synced folders. Returns the
+   * number of notes deleted.
+   */
+  async vaporize(folder: string | null): Promise<number> {
+    if (folder !== null) {
+      assertFolder(folder)
+      if (!folder) throw new Error('Use null to vaporize every note.')
+    }
+    const inside = (rel: string) => folder === null || rel === folder || rel.startsWith(`${folder}/`)
+    const { notes, folders } = await this.walk()
+    const doomed = notes.filter(inside)
+    await Promise.all(doomed.map((id) => fs.rm(this.abs(id), { force: true })))
+    // Deepest folders first, so their parents are empty by the time we reach them.
+    const dirs = folders.filter(inside).sort((a, b) => b.split('/').length - a.split('/').length)
+    for (const dir of dirs) {
+      for (const junk of JUNK_FILES) await fs.rm(join(this.abs(dir), junk), { force: true })
+      await fs.rmdir(this.abs(dir)).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST' && err.code !== 'ENOENT') throw err
+      })
+    }
+    return doomed.length
+  }
 }
+
+/** Files the OS drops into folders on its own; they should not keep an empty folder alive. */
+const JUNK_FILES = ['.DS_Store', 'Thumbs.db', 'desktop.ini']
 
 async function readHead(p: string): Promise<string> {
   const fh = await fs.open(p, 'r')

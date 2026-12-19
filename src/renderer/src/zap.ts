@@ -1,36 +1,47 @@
 /**
- * The Vaporize animation. Each target is struck by a glowing scan line that
- * sweeps left to right; behind the line the element is clipped away and its
- * edge sheds ink-coloured particles that drift up and to the right, then fade.
- * Targets go one after another, starting with the one nearest `from`.
+ * The Vaporize animation. Each target bursts in place: its text turns into
+ * dust where it stands (one grain per few pixels of the actual letters, in
+ * the text's own colour), the element vanishes, and the dust blows outward
+ * from the element's middle, slows, lifts a little and fades. Targets pop one
+ * after another in a quick ripple, starting with the one nearest `from`.
  *
- * Particles are drawn on one full-window canvas that outlives the elements:
- * the promise resolves once every element is swept away (so the app can
- * remove them) while the dust keeps drifting. It resolves with `restore`,
- * which brings back anything still on screen, for when the delete failed.
+ * Dust is drawn on one full-window canvas that outlives the elements: the
+ * promise resolves once every element has popped (so the app can remove
+ * them) while the dust keeps drifting. It resolves with `restore`, which
+ * brings back anything still on screen, for when the delete failed.
  */
+
+interface Grain {
+  x: number
+  y: number
+  color: string
+}
 
 interface Particle {
   x: number
   y: number
   vx: number
   vy: number
+  delay: number
   life: number
   max: number
   size: number
+  color: string
 }
 
-interface Strike {
+interface Burst {
   el: HTMLElement
   rect: DOMRect
+  grains: Grain[]
   start: number
-  duration: number
+  fired: boolean
 }
 
-const SWEEP_MS = 420
-const STAGGER_MS = 55
-const MAX_TOTAL_MS = 1300
-const MAX_PARTICLES = 2600
+const RIPPLE_MS = 420 // from the first pop to the last, however many targets
+const STAGGER_MS = 30
+const FADE_MS = 140 // how long an element takes to give way to its dust
+const MAX_PARTICLES = 9000
+const STEP = 2 // sample every STEP css pixels of the letters
 
 export function zap(targets: HTMLElement[], from?: { x: number; y: number }): Promise<() => void> {
   const els = targets.filter((el) => el.isConnected && el.getClientRects().length > 0)
@@ -43,22 +54,21 @@ export function zap(targets: HTMLElement[], from?: { x: number; y: number }): Pr
     return Promise.all(fades.map((f) => f.finished)).then(() => () => fades.forEach((f) => f.cancel()))
   }
 
-  const styles = getComputedStyle(document.documentElement)
-  const ink = styles.getPropertyValue('--ink').trim() || '#1d1d1c'
+  // Sample every target's letters now, while they are still on screen.
+  const owner = new Set(els)
+  let sampled = els.map((el) => ({ el, rect: contentRect(el), grains: sample(el, owner) }))
+  const total = sampled.reduce((n, s) => n + s.grains.length, 0)
+  if (total > MAX_PARTICLES) {
+    const keep = MAX_PARTICLES / total
+    sampled = sampled.map((s) => ({ ...s, grains: s.grains.filter(() => Math.random() < keep) }))
+  }
 
-  // Nearest to the button first, so the zap travels away from where it was triggered.
+  // Nearest to the button first, so the pops ripple away from where it was triggered.
   const origin = from ?? { x: 0, y: window.innerHeight }
   const distance = (r: DOMRect) => Math.hypot(r.left + r.width / 2 - origin.x, r.top + r.height / 2 - origin.y)
-  const ordered = els.map((el) => ({ el, rect: contentRect(el) })).sort((a, b) => distance(a.rect) - distance(b.rect))
-  // Keep the whole run short however many notes there are.
-  const stagger = Math.min(STAGGER_MS, (MAX_TOTAL_MS - SWEEP_MS) / Math.max(1, ordered.length - 1))
-  const strikes: Strike[] = ordered.map(({ el, rect }, i) => ({
-    el,
-    rect,
-    start: i * stagger,
-    // Big targets (the open note) sweep a little slower.
-    duration: SWEEP_MS * Math.min(1.8, Math.max(1, rect.width * rect.height / 60000))
-  }))
+  sampled.sort((a, b) => distance(a.rect) - distance(b.rect))
+  const stagger = Math.min(STAGGER_MS, RIPPLE_MS / Math.max(1, sampled.length - 1))
+  const bursts: Burst[] = sampled.map((s, i) => ({ ...s, start: i * stagger, fired: false }))
 
   const dpr = window.devicePixelRatio || 1
   const canvas = document.createElement('canvas')
@@ -69,32 +79,60 @@ export function zap(targets: HTMLElement[], from?: { x: number; y: number }): Pr
   const ctx = canvas.getContext('2d')!
   ctx.scale(dpr, dpr)
 
-  // Clip each element away behind its scan line, in step with the canvas.
-  const clips = strikes.map((s) =>
-    s.el.animate(
+  // Each element flares, blurs and gives way to its dust at its moment.
+  const fades = bursts.map((b) =>
+    b.el.animate(
       [
-        { clipPath: 'inset(0 0 0 0)', filter: 'blur(0px)' },
-        { clipPath: 'inset(0 0 0 100%)', filter: 'blur(0.6px)' }
+        { opacity: 1, filter: 'blur(0px)', transform: 'scale(1)' },
+        { opacity: 0.55, filter: 'blur(0.6px)', transform: 'scale(1.015)', offset: 0.35 },
+        { opacity: 0, filter: 'blur(2px)', transform: 'scale(1.03)' }
       ],
-      { duration: s.duration, delay: s.start, easing: 'cubic-bezier(0.45, 0, 0.55, 1)', fill: 'forwards' }
+      { duration: FADE_MS, delay: b.start, easing: 'ease-out', fill: 'forwards' }
     )
   )
+  const restore = () => fades.forEach((f) => f.cancel())
 
   const particles: Particle[] = []
-  const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)
-
-  const restore = () => clips.forEach((c) => c.cancel())
+  const fire = (b: Burst) => {
+    b.fired = true
+    const { left, top, width, height } = b.rect
+    const cx = left + width / 2
+    const cy = top + height / 2
+    // Small targets kick harder relative to their size; big ones (the open note) spread wider.
+    const kick = 1.6 + Math.min(2.2, Math.sqrt(width * height) / 120)
+    for (const g of b.grains) {
+      // Outward from the middle, measured against the element's shape so tall and wide ones both open up.
+      let dx = (g.x - cx) / Math.max(1, width / 2)
+      let dy = (g.y - cy) / Math.max(1, height / 2)
+      const len = Math.hypot(dx, dy) || 1
+      dx /= len
+      dy /= len
+      const speed = kick * (0.35 + Math.random() * 0.9) * (0.5 + 0.5 * Math.min(1, len))
+      const max = 34 + Math.random() * 46
+      particles.push({
+        x: g.x,
+        y: g.y,
+        vx: dx * speed + (Math.random() - 0.5) * 0.9,
+        vy: dy * speed * 0.8 + (Math.random() - 0.5) * 0.9 - 0.4,
+        delay: Math.random() * 3,
+        life: max,
+        max,
+        size: 0.9 + Math.random() * 1.3,
+        color: g.color
+      })
+    }
+  }
 
   return new Promise((resolve) => {
-    let swept = false
+    let popped = false
     // Animation frames stop while the window is hidden; finish on a timer then.
-    const total = Math.max(...strikes.map((s) => s.start + s.duration))
+    const end = Math.max(...bursts.map((b) => b.start)) + FADE_MS
     const fallback = window.setTimeout(() => {
-      swept = true
-      for (const c of clips) c.finish()
+      popped = true
+      for (const f of fades) f.finish()
       canvas.remove()
       resolve(restore)
-    }, total + 400)
+    }, end + 400)
     const t0 = performance.now()
     let last = t0
 
@@ -104,83 +142,148 @@ export function zap(targets: HTMLElement[], from?: { x: number; y: number }): Pr
       last = now
       ctx.clearRect(0, 0, canvas.width, canvas.height)
 
-      // Scan lines, and new particles shed at each line.
-      let active = false
-      for (const s of strikes) {
-        const p = (t - s.start) / s.duration
-        if (p < 0) {
-          active = true
-          continue
-        }
-        if (p > 1) continue
-        active = true
-        const { left, top, width, height } = s.rect
-        const x = left + width * ease(p)
+      for (const b of bursts) if (!b.fired && t >= b.start) fire(b)
 
-        const shed = Math.min(40, Math.ceil(height / 4)) * dt
-        for (let i = 0; i < shed && particles.length < MAX_PARTICLES; i++) {
-          const max = 38 + Math.random() * 48
-          particles.push({
-            x: x - Math.random() * 6,
-            y: top + Math.random() * height,
-            vx: 0.6 + Math.random() * 2.6,
-            vy: -0.3 - Math.random() * 1.4,
-            life: max,
-            max,
-            size: 0.6 + Math.random() * 1.8
-          })
-        }
-
-        // The line itself: bright core, soft glow, fading in and out.
-        const a = Math.sin(Math.PI * Math.min(1, p * 1.15))
-        ctx.save()
-        ctx.globalAlpha = 0.9 * a
-        ctx.shadowColor = ink
-        ctx.shadowBlur = 14
-        ctx.fillStyle = ink
-        ctx.fillRect(x - 1, top - 3, 2, height + 6)
-        // A soft wash trailing the line, fading out to the left.
-        const wash = ctx.createLinearGradient(x - 26, 0, x, 0)
-        wash.addColorStop(0, 'transparent')
-        wash.addColorStop(1, ink)
-        ctx.shadowBlur = 0
-        ctx.globalAlpha = 0.12 * a
-        ctx.fillStyle = wash
-        ctx.fillRect(x - 26, top, 26, height)
-        ctx.restore()
-      }
-
-      // Drift: a little lift and jitter, slowing down, shrinking and fading out.
-      ctx.fillStyle = ink
+      // Burst, then drag slows it to a drift that lifts, wanders, shrinks and fades.
+      const drag = Math.pow(0.9, dt)
       for (let i = particles.length - 1; i >= 0; i--) {
         const q = particles[i]
-        q.life -= dt
-        if (q.life <= 0) {
-          particles[i] = particles[particles.length - 1]
-          particles.pop()
-          continue
+        if (q.delay > 0) {
+          q.delay -= dt
+        } else {
+          q.life -= dt
+          if (q.life <= 0) {
+            particles[i] = particles[particles.length - 1]
+            particles.pop()
+            continue
+          }
+          q.vx = q.vx * drag + (Math.random() - 0.5) * 0.18 * dt
+          q.vy = q.vy * drag + ((Math.random() - 0.5) * 0.18 - 0.035) * dt
+          q.x += q.vx * dt
+          q.y += q.vy * dt
         }
-        q.vx = q.vx * 0.985 + (Math.random() - 0.5) * 0.25
-        q.vy = q.vy * 0.985 - 0.02 + (Math.random() - 0.5) * 0.25
-        q.x += q.vx * dt
-        q.y += q.vy * dt
         const k = q.life / q.max
-        ctx.globalAlpha = k * 0.85
-        const size = q.size * (0.4 + 0.6 * k)
+        ctx.globalAlpha = Math.min(1, k * 1.3) * 0.9
+        ctx.fillStyle = q.color
+        const size = q.size * (0.35 + 0.65 * k)
         ctx.fillRect(q.x, q.y, size, size)
       }
       ctx.globalAlpha = 1
 
-      if (!active && !swept) {
-        swept = true
+      if (!popped && t >= end) {
+        popped = true
         window.clearTimeout(fallback)
         resolve(restore)
       }
-      if ((active || particles.length > 0) && canvas.isConnected) requestAnimationFrame(frame)
+      if ((!popped || particles.length > 0) && canvas.isConnected) requestAnimationFrame(frame)
       else canvas.remove()
     }
     requestAnimationFrame(frame)
   })
+}
+
+/**
+ * Where the letters of an element are: its text is redrawn word by word onto
+ * a scratch canvas at the same place and in the same font, and every STEP-th
+ * inked pixel becomes a grain. Text inside a nested target belongs to that
+ * target instead. Elements with no text become a light scatter over their box.
+ */
+function sample(el: HTMLElement, owners: Set<HTMLElement>): Grain[] {
+  const rect = contentRect(el)
+  const w = Math.ceil(rect.width)
+  const h = Math.ceil(rect.height)
+  if (w < 1 || h < 1) return []
+  const scratch = document.createElement('canvas')
+  scratch.width = w
+  scratch.height = h
+  const ctx = scratch.getContext('2d', { willReadFrequently: true })!
+  ctx.textBaseline = 'alphabetic'
+  const colors: string[] = []
+  // Colours go in the red channel as an index, so each grain keeps its text's colour.
+  const paint = (style: CSSStyleDeclaration) => {
+    let i = colors.indexOf(style.color)
+    if (i < 0) i = colors.push(style.color) - 1
+    ctx.fillStyle = `rgb(${i + 1},0,0)`
+    ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  }
+  const put = (text: string, box: { left: number; top: number; height: number }) => {
+    const m = ctx.measureText(text)
+    const ascent = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent
+    const descent = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent
+    const baseline = box.top - rect.top + (box.height - (ascent + descent)) / 2 + ascent
+    ctx.fillText(text, box.left - rect.left, baseline)
+  }
+
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+    const style = getComputedStyle(el)
+    paint(style)
+    const padL = parseFloat(style.paddingLeft) || 0
+    const padT = parseFloat(style.paddingTop) || 0
+    const lineH = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5
+    const lines = el instanceof HTMLInputElement ? [el.value] : wrap(ctx, el.value, w - padL * 2)
+    const top0 = el instanceof HTMLInputElement ? rect.top + (h - lineH) / 2 : rect.top + padT - el.scrollTop
+    lines.forEach((line, i) => put(line, { left: rect.left + padL, top: top0 + i * lineH, height: lineH }))
+  } else {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement
+      if (!parent || !node.textContent?.trim() || nearestOwner(parent, owners) !== el) continue
+      const style = getComputedStyle(parent)
+      if (style.visibility === 'hidden' || style.opacity === '0') continue
+      paint(style)
+      const text = node.textContent
+      const re = /\S+/g
+      for (let m = re.exec(text); m; m = re.exec(text)) {
+        range.setStart(node, m.index)
+        range.setEnd(node, m.index + m[0].length)
+        const box = range.getClientRects()[0]
+        if (!box || box.right <= rect.left || box.left >= rect.right || box.bottom <= rect.top || box.top >= rect.bottom) continue
+        put(m[0], box)
+      }
+    }
+  }
+
+  const data = ctx.getImageData(0, 0, w, h).data
+  const grains: Grain[] = []
+  for (let y = 0; y < h; y += STEP) {
+    for (let x = 0; x < w; x += STEP) {
+      const o = (y * w + x) * 4
+      if (data[o + 3] < 90) continue
+      grains.push({ x: rect.left + x + Math.random() * STEP, y: rect.top + y + Math.random() * STEP, color: colors[data[o] - 1] ?? colors[0] })
+    }
+  }
+  if (grains.length === 0) {
+    // No text (an icon, a rule): a light scatter over the box.
+    const color = getComputedStyle(el).color
+    const n = Math.min(80, Math.round((w * h) / 90))
+    for (let i = 0; i < n; i++) grains.push({ x: rect.left + Math.random() * w, y: rect.top + Math.random() * h, color })
+  }
+  return grains
+}
+
+function nearestOwner(node: HTMLElement, owners: Set<HTMLElement>): HTMLElement | null {
+  for (let n: HTMLElement | null = node; n; n = n.parentElement) if (owners.has(n)) return n
+  return null
+}
+
+/** Break text into lines the way a text field would, by words, at `width`. */
+function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
+  const out: string[] = []
+  for (const para of text.split('\n')) {
+    let line = ''
+    for (const word of para.split(/(\s+)/)) {
+      const next = line + word
+      if (line && ctx.measureText(next).width > width && word.trim()) {
+        out.push(line.trimEnd())
+        line = word
+      } else {
+        line = next
+      }
+    }
+    out.push(line)
+  }
+  return out
 }
 
 /** The element's box, but for a text field only as tall as its text (not its min-height). */

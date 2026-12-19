@@ -343,7 +343,7 @@ function VaporizeButton(p: {
         className={`vaporize${holding ? ' holding' : ''}`}
         style={{ ['--hold' as string]: `${HOLD_MS}ms` }}
         disabled={busy}
-        aria-label={`Vaporize ${p.label}: press and hold to send ${what} to the Trash`}
+        aria-label={`Vaporize ${p.label}: press and hold to delete ${what} for good`}
         title="Press and hold"
         onPointerDown={(e) => {
           if (e.button !== 0) return

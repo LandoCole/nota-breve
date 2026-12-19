@@ -10,7 +10,7 @@ import {
   shell,
   systemPreferences
 } from 'electron'
-import { watch, type FSWatcher } from 'node:fs'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import type { NoteFormat, Settings } from '../shared/types'
 import { getSettings, setSettings } from './settings'
@@ -21,6 +21,28 @@ import { cancelDownload, downloadModel, listModels, llmPath, removeModel } from 
 import { SttHost } from './stt-host'
 import { LlmEngine } from './llm'
 import { migrateFromVote } from './migrate'
+
+/**
+ * Move a file or folder to the Trash / Recycle Bin. On iCloud-synced folders
+ * the system call can stall, fail, or finish late, so give it a time limit
+ * and judge by whether the item actually left.
+ */
+async function toTrash(path: string): Promise<void> {
+  const LIMIT_MS = 8000
+  let timer: NodeJS.Timeout | undefined
+  const outcome = await Promise.race([
+    shell.trashItem(path).then(
+      () => null,
+      (err: Error) => err
+    ),
+    new Promise<'timeout'>((r) => (timer = setTimeout(() => r('timeout'), LIMIT_MS)))
+  ])
+  clearTimeout(timer)
+  if (outcome === null || !existsSync(path)) return
+  throw outcome === 'timeout'
+    ? new Error(`The ${process.platform === 'darwin' ? 'Trash' : 'Recycle Bin'} did not respond. Try again in a moment.`)
+    : outcome
+}
 
 app.setName('Nota brevis')
 // Windows groups taskbar buttons and notifications by this id (else "electron.app.Electron").
@@ -163,7 +185,21 @@ function buildMenu(): void {
       { role: 'appMenu' },
       {
         label: 'File',
-        submenu: [key('Cmd+N', 'New Note', 'N'), key('Cmd+R', 'Record', 'R'), { type: 'separator' }, { role: 'close' }]
+        submenu: [
+          key('Cmd+N', 'New Note', 'N'),
+          {
+            label: 'Record',
+            accelerator: 'Cmd+Space',
+            registerAccelerator: false,
+            // A tap: press and let go, so the page starts a recording that runs until the next tap.
+            click: () => {
+              win?.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space', modifiers: ['meta'] })
+              win?.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space', modifiers: ['meta'] })
+            }
+          },
+          { type: 'separator' },
+          { role: 'close' }
+        ]
       },
       { role: 'editMenu' },
       {
@@ -229,7 +265,7 @@ function registerIpc(): void {
   ipcMain.handle('notes:remove', async (_e, id: string) => {
     // Deleted notes go to the system Trash / Recycle Bin, so they can be restored.
     await notes.read(id) // validates the id
-    await shell.trashItem(notes.abs(id))
+    await toTrash(notes.abs(id))
   })
   ipcMain.handle('notes:reveal', async (_e, id: string) => {
     await notes.read(id)
@@ -248,29 +284,14 @@ function registerIpc(): void {
     assertFolder(folder)
     if (!folder) throw new Error('The notes folder itself cannot be deleted here.')
     // Like notes, deleted folders go to the Trash / Recycle Bin with their notes.
-    await shell.trashItem(notes.abs(folder))
+    await toTrash(notes.abs(folder))
     const s = getSettings()
     if (s.folder === folder || s.folder?.startsWith(`${folder}/`)) setSettings({ folder: null })
   })
 
   ipcMain.handle('notes:vaporize', async (_e, folder: string | null) => {
-    // Everything goes to the Trash / Recycle Bin, so a vaporized note can still be restored.
-    const all = await notes.list()
-    let targets: string[]
-    let count: number
-    if (folder) {
-      assertFolder(folder)
-      targets = [folder]
-      count = all.filter((n) => n.id.startsWith(`${folder}/`)).length
-    } else {
-      // Every note at the top level and every top-level folder; other files are left alone.
-      const top = new Set<string>()
-      for (const n of all) top.add(n.id.split('/')[0])
-      for (const f of await notes.folders()) top.add(f.path.split('/')[0])
-      targets = [...top]
-      count = all.length
-    }
-    for (const rel of targets) await shell.trashItem(notes.abs(rel))
+    // Deleted for good, not sent to the Trash: vaporized notes are meant to be gone.
+    const count = await notes.vaporize(folder)
     const s = getSettings()
     if (folder === null || s.folder === folder || s.folder?.startsWith(`${folder}/`)) setSettings({ folder: null })
     return count

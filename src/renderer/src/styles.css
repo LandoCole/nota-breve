@@ -191,6 +191,12 @@ button {
   color: var(--quiet);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
+}
+
+.timer .hint {
+  margin-right: 8px;
+  color: var(--faint);
 }
 
 /* ── Record button: the one bold thing ───────────────────

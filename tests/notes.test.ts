@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mkdtempSync } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { readdir, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NotesStore, sanitizeTitle, titleFromText, assertNoteId, isUntitled } from '../src/main/notes'
@@ -118,5 +119,34 @@ describe('folders', () => {
     await expect(store.move('Untitled.md', '..')).rejects.toThrow()
     expect(() => assertNoteId('Work/../x.md')).toThrow()
     expect(() => assertNoteId('Work\\x.md')).toThrow()
+  })
+  it('vaporizes a folder: deletes its notes and the folders they leave empty', async () => {
+    await store.createFolder('Work')
+    await store.createFolder('Deep', 'Work')
+    await store.create('md', 'Work')
+    await store.create('txt', 'Work/Deep')
+    await writeFile(store.abs('Work/Deep/.DS_Store'), '')
+    const keep = await store.create('md')
+    expect(await store.vaporize('Work')).toBe(2)
+    expect(existsSync(store.abs('Work'))).toBe(false)
+    expect((await store.list()).map((n) => n.id)).toEqual([keep.id])
+  })
+
+  it('vaporizes everything but leaves files that are not notes', async () => {
+    await store.createFolder('Pics')
+    await writeFile(store.abs('Pics/cat.png'), 'png')
+    await store.create('md', 'Pics')
+    await store.createFolder('Empty')
+    await store.create('md')
+    await writeFile(store.abs('readme.pdf'), 'pdf')
+    expect(await store.vaporize(null)).toBe(2)
+    expect(await store.list()).toEqual([])
+    expect((await readdir(store.dir)).sort()).toEqual(['Pics', 'readme.pdf'])
+    expect(await readdir(store.abs('Pics'))).toEqual(['cat.png'])
+  })
+
+  it('refuses to vaporize outside the notes folder', async () => {
+    await expect(store.vaporize('..')).rejects.toThrow()
+    await expect(store.vaporize('')).rejects.toThrow()
   })
 })
