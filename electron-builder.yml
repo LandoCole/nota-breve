@@ -1,6 +1,8 @@
-appId: org.vote.app
-productName: Vote
-copyright: Copyright © 2026 Vote contributors
+appId: org.notabrevis.app
+productName: Nota brevis
+copyright: Copyright © 2026 Nota brevis contributors
+# No spaces in download file names.
+artifactName: Nota-brevis-${version}-${arch}.${ext}
 directories:
   output: dist
   buildResources: build
@@ -35,7 +37,7 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    NSMicrophoneUsageDescription: Vote turns your voice into text on this computer. Audio never leaves your Mac.
+    NSMicrophoneUsageDescription: Nota brevis turns your voice into text on this computer. Audio never leaves your Mac.
 win:
   # Full-bleed tile: Windows draws no squircle mask or shadow of its own.
   icon: resources/icon-win.png
@@ -45,7 +47,7 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+  artifactName: Nota-brevis-Setup-${version}-${arch}.${ext}
 linux:
   target: [AppImage]
   category: Office

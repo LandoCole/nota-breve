@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FolderInfo, NoteMeta } from '@shared/types'
 import { groupOf, shortTime } from '../time'
-import { ChevronIcon, FolderIcon, NewIcon, PenIcon, StackIcon, TrashIcon } from './Icons'
+import { ChevronIcon, FolderIcon, NewIcon, PenIcon, StackIcon, TrashIcon, ZapIcon } from './Icons'
 
 interface Props {
   open: boolean
@@ -15,6 +15,9 @@ interface Props {
   onCreateFolder(name: string): Promise<void>
   onRenameFolder(folder: string, name: string): Promise<void>
   onDeleteFolder(folder: string): Promise<void>
+  /** Zap every note in the folder (null: every note) away. `from` is where the zap starts. */
+  onVaporize(folder: string | null, from: { x: number; y: number }): Promise<void>
+  onNew(): void
 }
 
 function inFolder(n: NoteMeta, folder: string | null): boolean {
@@ -24,6 +27,7 @@ function inFolder(n: NoteMeta, folder: string | null): boolean {
 export function Sidebar(p: Props) {
   const [query, setQuery] = useState('')
   const [picker, setPicker] = useState(false)
+  const [charging, setCharging] = useState(false)
 
   useEffect(() => {
     if (!p.open) setPicker(false)
@@ -47,9 +51,10 @@ export function Sidebar(p: Props) {
 
   const current = p.folders.find((f) => f.path === p.folder)
   const label = p.folder === null ? 'All notes' : (current?.name ?? p.folder)
+  const inView = useMemo(() => p.notes.filter((n) => inFolder(n, p.folder)).length, [p.notes, p.folder])
 
   return (
-    <nav className={`sidebar${p.open ? '' : ' closed'}`} aria-label="Notes" aria-hidden={!p.open} inert={!p.open}>
+    <nav className={`sidebar${p.open ? '' : ' closed'}${charging ? ' charging' : ''}`} aria-label="Notes" aria-hidden={!p.open} inert={!p.open}>
       <button
         className="folder-switch"
         onClick={() => setPicker((v) => !v)}
@@ -80,6 +85,10 @@ export function Sidebar(p: Props) {
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search notes"
           />
+          <button className="new-note" onClick={p.onNew}>
+            <NewIcon width={16} height={16} />
+            <span className="name">{p.folder === null ? 'New note' : `New note in ${label}`}</span>
+          </button>
           <div className="note-list">
             {groups.length === 0 && (
               <p className="list-empty">
@@ -119,6 +128,14 @@ export function Sidebar(p: Props) {
               </section>
             ))}
           </div>
+          {(inView > 0 || p.folder !== null) && (
+            <VaporizeButton
+              label={p.folder === null ? 'all notes' : label}
+              count={inView}
+              onCharge={setCharging}
+              onFire={(from) => p.onVaporize(p.folder, from)}
+            />
+          )}
         </>
       )}
     </nav>
@@ -277,6 +294,81 @@ function FolderPicker(p: Props & { onPick(folder: string | null): void; onClose(
         </button>
       )}
       {error && <p className="folder-error">{error}</p>}
+    </div>
+  )
+}
+
+const HOLD_MS = 700
+
+/**
+ * Press and hold to vaporize. Holding (rather than a confirm dialog) keeps it
+ * instant but hard to hit by accident; letting go early cancels.
+ */
+function VaporizeButton(p: {
+  label: string
+  count: number
+  onCharge(on: boolean): void
+  onFire(from: { x: number; y: number }): Promise<void>
+}) {
+  const [holding, setHolding] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const timer = useRef(0)
+  const button = useRef<HTMLButtonElement>(null)
+
+  const start = () => {
+    if (busy || holding) return
+    setHolding(true)
+    p.onCharge(true)
+    timer.current = window.setTimeout(() => {
+      setHolding(false)
+      p.onCharge(false)
+      setBusy(true)
+      const r = button.current!.getBoundingClientRect()
+      void p.onFire({ x: r.left + 24, y: r.top + r.height / 2 }).finally(() => setBusy(false))
+    }, HOLD_MS)
+  }
+  const stop = () => {
+    if (!holding) return
+    window.clearTimeout(timer.current)
+    setHolding(false)
+    p.onCharge(false)
+  }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const what = p.count === 0 ? 'this empty folder' : p.count === 1 ? '1 note' : `${p.count} notes`
+  return (
+    <div className="vaporize-bar">
+      <button
+        ref={button}
+        className={`vaporize${holding ? ' holding' : ''}`}
+        style={{ ['--hold' as string]: `${HOLD_MS}ms` }}
+        disabled={busy}
+        aria-label={`Vaporize ${p.label}: press and hold to send ${what} to the Trash`}
+        title="Press and hold"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          start()
+        }}
+        onPointerUp={stop}
+        onPointerCancel={stop}
+        onLostPointerCapture={stop}
+        onKeyDown={(e) => {
+          if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+            e.preventDefault()
+            start()
+          }
+        }}
+        onKeyUp={(e) => {
+          if (e.key === ' ' || e.key === 'Enter') stop()
+        }}
+        onBlur={stop}
+      >
+        <span className="fill" aria-hidden />
+        <ZapIcon width={16} height={16} />
+        <span className="name">{busy ? 'Vaporizing…' : holding ? 'Keep holding…' : `Vaporize ${p.label}`}</span>
+        <span className="count">{p.count}</span>
+      </button>
     </div>
   )
 }

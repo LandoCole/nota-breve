@@ -1,11 +1,11 @@
 {
-  "name": "vote",
-  "productName": "Vote",
+  "name": "nota-brevis",
+  "productName": "Nota brevis",
   "version": "0.1.0",
-  "description": "Vote (voice to Note): open source voice notes with live on-device speech-to-text and local LLM skills that turn transcripts into structured Markdown.",
+  "description": "Nota brevis: open source voice notes with live on-device speech-to-text and local LLM skills that turn transcripts into structured Markdown.",
   "main": "./out/main/index.js",
   "license": "MIT",
-  "author": "Vote contributors",
+  "author": "Nota brevis contributors",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -50,6 +50,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/LandoCole/vote.git"
+    "url": "https://github.com/LandoCole/nota-brevis.git"
   }
 }

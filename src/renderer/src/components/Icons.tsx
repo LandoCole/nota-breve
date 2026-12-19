@@ -94,3 +94,10 @@ export const TrashIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M3.5 5h11M7.5 5V3.5h3V5M5 5l.75 9.5h6.5L13 5" />
   </svg>
 )
+
+/** Vaporize: a lightning bolt. */
+export const ZapIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M10.25 2.25 4.5 10h4.25l-1 5.75L13.5 8H9.25l1-5.75Z" />
+  </svg>
+)

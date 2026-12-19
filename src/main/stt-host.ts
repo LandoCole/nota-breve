@@ -14,7 +14,7 @@ export class SttHost {
   private ensureChild(): UtilityProcess {
     if (this.child) return this.child
     const child = utilityProcess.fork(join(__dirname, 'stt-worker.js'), [], {
-      serviceName: 'Vote Speech',
+      serviceName: 'Nota brevis Speech',
       stdio: 'inherit'
     })
     child.on('message', (m: SttEvent) => {

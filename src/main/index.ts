@@ -20,25 +20,28 @@ import { paths } from './paths'
 import { cancelDownload, downloadModel, listModels, llmPath, removeModel } from './models'
 import { SttHost } from './stt-host'
 import { LlmEngine } from './llm'
+import { migrateFromVote } from './migrate'
 
-app.setName('Vote')
+app.setName('Nota brevis')
 // Windows groups taskbar buttons and notifications by this id (else "electron.app.Electron").
-if (process.platform === 'win32') app.setAppUserModelId('org.vote.app')
+if (process.platform === 'win32') app.setAppUserModelId('org.notabrevis.app')
 
 /** The app icon. Packaged builds embed it in the bundle/exe; this copy covers dev and window icons. */
 const appIcon = () => nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'icon.png'))
 
-// Development aid: VOTE_FAKE_MIC=/path/to/file.wav feeds a recording in as the
+// Development aid: NOTA_FAKE_MIC=/path/to/file.wav feeds a recording in as the
 // microphone, so the full record → transcribe path can be tested hands-free.
-const fakeMic = !app.isPackaged ? process.env.VOTE_FAKE_MIC : undefined
-// Development aid: VOTE_USER_DATA points the app at a separate profile (settings,
+const fakeMic = !app.isPackaged ? process.env.NOTA_FAKE_MIC : undefined
+// Development aid: NOTA_USER_DATA points the app at a separate profile (settings,
 // notes folder, skills), so tests never touch real notes.
-if (!app.isPackaged && process.env.VOTE_USER_DATA) {
-  app.setPath('userData', process.env.VOTE_USER_DATA)
+if (!app.isPackaged && process.env.NOTA_USER_DATA) {
+  app.setPath('userData', process.env.NOTA_USER_DATA)
+} else {
+  migrateFromVote()
 }
-// Development aid: VOTE_DEBUG_PORT opens Chrome DevTools Protocol for scripted UI tests.
-if (!app.isPackaged && process.env.VOTE_DEBUG_PORT) {
-  app.commandLine.appendSwitch('remote-debugging-port', process.env.VOTE_DEBUG_PORT)
+// Development aid: NOTA_DEBUG_PORT opens Chrome DevTools Protocol for scripted UI tests.
+if (!app.isPackaged && process.env.NOTA_DEBUG_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.NOTA_DEBUG_PORT)
 }
 if (fakeMic) {
   app.commandLine.appendSwitch('use-fake-device-for-media-stream')
@@ -96,7 +99,7 @@ function createWindow(): void {
     minWidth: 380,
     minHeight: 380,
     show: false,
-    title: 'Vote',
+    title: 'Nota brevis',
     // Windows and Linux show this in the taskbar; macOS uses the bundle icon.
     ...(isMac ? {} : { icon: appIcon() }),
     backgroundColor: c.bg,
@@ -109,7 +112,9 @@ function createWindow(): void {
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: true
+      spellcheck: true,
+      // Scripted UI tests drive a window that may be hidden; keep its timers and animations running.
+      backgroundThrottling: app.isPackaged || !process.env.NOTA_DEBUG_PORT
     }
   })
   win.once('ready-to-show', () => win?.show())
@@ -248,6 +253,29 @@ function registerIpc(): void {
     if (s.folder === folder || s.folder?.startsWith(`${folder}/`)) setSettings({ folder: null })
   })
 
+  ipcMain.handle('notes:vaporize', async (_e, folder: string | null) => {
+    // Everything goes to the Trash / Recycle Bin, so a vaporized note can still be restored.
+    const all = await notes.list()
+    let targets: string[]
+    let count: number
+    if (folder) {
+      assertFolder(folder)
+      targets = [folder]
+      count = all.filter((n) => n.id.startsWith(`${folder}/`)).length
+    } else {
+      // Every note at the top level and every top-level folder; other files are left alone.
+      const top = new Set<string>()
+      for (const n of all) top.add(n.id.split('/')[0])
+      for (const f of await notes.folders()) top.add(f.path.split('/')[0])
+      targets = [...top]
+      count = all.length
+    }
+    for (const rel of targets) await shell.trashItem(notes.abs(rel))
+    const s = getSettings()
+    if (folder === null || s.folder === folder || s.folder?.startsWith(`${folder}/`)) setSettings({ folder: null })
+    return count
+  })
+
   ipcMain.handle('models:list', () => listModels())
   ipcMain.handle('models:download', (_e, id: string) => {
     void downloadModel(id, (p) => win?.webContents.send('models:progress', p))
@@ -267,7 +295,7 @@ function registerIpc(): void {
   ipcMain.handle('stt:start', async (_e, sampleRate: number) => {
     if (isMac && !fakeMic && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
       const ok = await systemPreferences.askForMediaAccess('microphone')
-      if (!ok) throw new Error('Vote needs microphone access. Turn it on in System Settings → Privacy & Security → Microphone.')
+      if (!ok) throw new Error('Nota brevis needs microphone access. Turn it on in System Settings → Privacy & Security → Microphone.')
     }
     stt.start(getSettings().sttModel, sampleRate)
   })
@@ -304,10 +332,10 @@ function registerIpc(): void {
 app.whenReady().then(async () => {
   // Replace Electron's own branding: the About panel, and the dock icon when running unpackaged.
   app.setAboutPanelOptions({
-    applicationName: 'Vote',
+    applicationName: 'Nota brevis',
     applicationVersion: app.getVersion(),
     version: '',
-    credits: 'Voice to Note. Open source, and everything runs on this computer.',
+    credits: 'Short notes, spoken. Open source, and everything runs on this computer.',
     copyright: 'MIT License',
     iconPath: join(app.getAppPath(), 'resources', 'icon.png')
   })

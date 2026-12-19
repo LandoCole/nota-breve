@@ -27,6 +27,6 @@ export const paths = {
       : join(app.getAppPath(), 'skills')
   },
   get defaultNotesDir() {
-    return join(app.getPath('documents'), 'Vote')
+    return join(app.getPath('documents'), 'Nota brevis')
   }
 }

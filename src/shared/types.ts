@@ -107,6 +107,8 @@ export interface VoteApi {
     createFolder(name: string, parent?: string): Promise<string>
     renameFolder(folder: string, name: string): Promise<string>
     removeFolder(folder: string): Promise<void>
+    /** Send every note in a folder (and the folder) to the Trash; null = all notes and folders. Returns the note count. */
+    vaporize(folder: string | null): Promise<number>
     onChanged(cb: () => void): () => void
   }
   models: {

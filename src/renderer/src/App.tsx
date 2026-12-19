@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DownloadProgress, FolderInfo, ModelInfo, NoteFormat, NoteMeta, Settings as S, Skill } from '@shared/types'
 import { isUntitled, titleFromText } from '@shared/text'
+import { zap } from './zap'
 import { startCapture, type Capture } from './audio'
 import { clock } from './time'
 import { Sidebar } from './components/Sidebar'
@@ -66,6 +67,8 @@ export function App() {
   const savedRef = useRef<{ id: string; body: string } | null>(null)
   /** Count of in-flight renames/moves of the open note's file. */
   const pathChanging = useRef(0)
+  /** True while the Vaporize animation runs. */
+  const vaporizing = useRef(false)
   const firstFinal = useRef(true)
   const cancelled = useRef(false)
   const toastTimer = useRef<number>(0)
@@ -102,7 +105,10 @@ export function App() {
     })()
     void refreshModels()
     void refreshSkills()
-    const offNotes = vote.notes.onChanged(() => void refreshNotes())
+    // While notes are being vaporized the list holds still, so the animation can sweep it.
+    const offNotes = vote.notes.onChanged(() => {
+      if (!vaporizing.current) void refreshNotes()
+    })
     const offProgress = vote.models.onProgress((p) => {
       setDownloads((d) => ({ ...d, [p.id]: p }))
       if (p.done) void refreshModels()
@@ -263,6 +269,52 @@ export function App() {
     }
   }
 
+  /** Zap every note in a folder (null: all notes) to the Trash, with the animation. */
+  async function vaporize(folder: string | null, from: { x: number; y: number }) {
+    if (run) return
+    if (captureRef.current) await stopRecording()
+    await flush()
+    const inside = (id: string) => folder === null || id.startsWith(`${folder}/`)
+    const c = currentRef.current
+    const openGoes = !!c && inside(c.id)
+    const targets = [
+      ...document.querySelectorAll<HTMLElement>('.sidebar .note-item, .sidebar .group'),
+      // The open note's title and text, not the empty page around them.
+      ...(openGoes ? [...document.querySelectorAll<HTMLElement>('.editor .page > :not(.md), .editor .page > .md > *')] : [])
+    ]
+    if (openGoes) {
+      // Nothing may save this note again once it is gone.
+      currentRef.current = null
+      savedRef.current = null
+    }
+    vaporizing.current = true
+    const [restore, result] = await Promise.all([
+      zap(targets, from),
+      vote.notes.vaporize(folder).then(
+        (n) => ({ n }),
+        (err: Error) => ({ err })
+      )
+    ])
+    vaporizing.current = false
+    setSettings(await vote.settings.get())
+    await refreshNotes()
+    if ('err' in result) {
+      if (openGoes && c) currentRef.current = c
+      restore()
+      showToast({ text: `Couldn't vaporize: ${result.err.message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')}` })
+      return
+    }
+    if (openGoes) {
+      setCurrent(null)
+      const list = await vote.notes.list()
+      if (list[0]) await openNote(list[0].id)
+    }
+    // Let React drop the swept elements before un-hiding whatever is left.
+    requestAnimationFrame(restore)
+    const n = result.n
+    showToast({ text: n === 0 ? 'Folder vaporized' : n === 1 ? '1 note vaporized' : `${n} notes vaporized` })
+  }
+
   async function moveNote(folder: string) {
     const c = currentRef.current
     if (!c) return
@@ -346,7 +398,7 @@ export function App() {
       showToast(
         {
           text: /Permission|NotAllowed/i.test(m)
-            ? 'Vote can’t use the microphone. Allow it in your system privacy settings.'
+            ? 'Nota brevis can’t use the microphone. Allow it in your system privacy settings.'
             : m
         },
         8000
@@ -544,7 +596,7 @@ export function App() {
     return (
       <div className="notice">
         <p>
-          <strong>One step before you record.</strong> Vote turns speech into text on this computer, so it needs a
+          <strong>One step before you record.</strong> Nota brevis turns speech into text on this computer, so it needs a
           speech model. {sttEntry.name} is {sttEntry.sizeMB} MB.
         </p>
         {busy ? (
@@ -683,6 +735,8 @@ export function App() {
             await afterFolderChange()
             showToast({ text: `Moved the folder to the ${isMac ? 'Trash' : 'Recycle Bin'}.` })
           }}
+          onVaporize={vaporize}
+          onNew={() => void newNote()}
           onOpen={(id) => {
             void openNote(id)
             if (window.innerWidth <= 560) void changeSettings({ sidebarOpen: false })

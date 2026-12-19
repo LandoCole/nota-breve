@@ -31,6 +31,7 @@ const api: VoteApi = {
     createFolder: (name, parent) => invoke('notes:createFolder', name, parent),
     renameFolder: (folder, name) => invoke('notes:renameFolder', folder, name),
     removeFolder: (folder) => invoke('notes:removeFolder', folder),
+    vaporize: (folder) => invoke('notes:vaporize', folder),
     onChanged: (cb) => on('notes:changed', cb)
   },
   models: {

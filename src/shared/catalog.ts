@@ -1,5 +1,5 @@
 /**
- * Models Vote knows how to download and run.
+ * Models Nota brevis knows how to download and run.
  *
  * Speech models come from the sherpa-onnx release page (ONNX, int8) and are
  * shipped as .tar.bz2 archives. LLMs are single GGUF files from Hugging Face.
